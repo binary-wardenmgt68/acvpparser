@@ -31,12 +31,13 @@
 
 TARGET="openssl"
 
-build_tool ${TARGET}
-
 MODULE_PREFIX="OpenSSL_"
 MODULE_POSTFIX="_"
 
 EXEC_TYPES="_64_bit___ _32_bit___"
+
+EXEC_TYPES__64_bit___=""
+EXEC_TYPES__32_bit___="CFLAGS=-m32 LDFLAGS=-m32"
 
 EXEC="TDES_C
       AESNI AESNI_AVX AESNI_CLMULNI AESNI_ASM
@@ -76,6 +77,10 @@ do_test() {
 	PATH=.:$PATH
 
 	for type in $EXEC_TYPES; do
+		eval BUILD_FLAGS=\$EXEC_TYPES_$type
+
+		eval "$BUILD_FLAGS build_tool ${TARGET}"
+
 		for exec in $EXEC; do
 			eval CIPHER_CALL=\$CIPHER_CALL_$exec
 
@@ -83,7 +88,10 @@ do_test() {
 
 			eval "$CIPHER_CALL exec_module ${modulename}"
 		done
+
+		make clean
 	done
 }
 
 do_test
+exit $failures
