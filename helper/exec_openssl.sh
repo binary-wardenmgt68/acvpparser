@@ -54,7 +54,7 @@ CIPHER_CALL_FFC_DH="OPENSSL_ACVP_DH_KEYGEN=1"
 #	Common implementations
 
 # See lib/module_implementations/definition_impl_openssl.c in acvpproxy
-EXEC_COMMON="TDES_C KBKDF KDA ECDSA_K_B ECDSA_SHA3_K_B ECDH_K_B TLS_v1_3 FFC_DH DRBG_3"
+EXEC_COMMON="TDES_C KBKDF KBKDF_3_1 KDA ECDSA_K_B ECDSA_SHA3_K_B ECDH_K_B TLS_v1_3 FFC_DH DRBG_3 EDDSA EDDSA_3_2"
 
 if [ $(uname -m) = "s390x" ]; then
 	#	Implementations for s390x
@@ -97,7 +97,7 @@ if [ $(uname -m) = "s390x" ]; then
 	CIPHER_CALL_SHA3_CPACF=""
 	CIPHER_CALL_SHA3_ASM="OPENSSL_s390xcap=\"$CM_s390x_NOPAI\""
 	
-elif [ $(uname -m) = "aarch64" ]; then
+elif [ $(uname -m) = "aarch64" -o $(uname -m) = "arm64" ]; then
 	#	Implementations for ARM
 
 	EXEC="$EXEC_COMMON
@@ -111,18 +111,46 @@ elif [ $(uname -m) = "aarch64" ]; then
 	# Therefore, we first construct OPENSSL_armcap as OpenSSL would see it, and then mask off bits.
 	# See crypto/arm_arch.h.
 	armcap=0
-	lscpu | grep "Flags" | grep -q "asimd" && armcap=$((armcap | (1 << 0)))
-	lscpu | grep "Flags" | grep -q "neon" && armcap=$((armcap | (1 << 0)))
-	lscpu | grep "Flags" | grep -q "aes" && armcap=$((armcap | (1 << 2)))
-	lscpu | grep "Flags" | grep -q "sha1" && armcap=$((armcap | (1 << 3)))
-	lscpu | grep "Flags" | grep -q "sha2" && armcap=$((armcap | (1 << 4)))
-	lscpu | grep "Flags" | grep -q "pmull" && armcap=$((armcap | (1 << 5)))
-	lscpu | grep "Flags" | grep -q "sha512" && armcap=$((armcap | (1 << 6)))
-	lscpu | grep "Flags" | grep -q "cpuid" && armcap=$((armcap | (1 << 7)))
-	lscpu | grep "Flags" | grep -q "sm3" && armcap=$((armcap | (1 << 9)))
-	lscpu | grep "Flags" | grep -q "sm4" && armcap=$((armcap | (1 << 10)))
-	lscpu | grep "Flags" | grep -q "sha3" && armcap=$((armcap | (1 << 11)))
-	# TODO: how to set ARMV8_UNROLL8_EOR3?
+	if [ $(uname -m) = "aarch64" ]; then
+		lscpu | grep "Flags" | grep -q "asimd" && armcap=$((armcap | (1 << 0)))
+		lscpu | grep "Flags" | grep -q "neon" && armcap=$((armcap | (1 << 0)))
+		lscpu | grep "Flags" | grep -q "aes" && armcap=$((armcap | (1 << 2)))
+		lscpu | grep "Flags" | grep -q "sha1" && armcap=$((armcap | (1 << 3)))
+		lscpu | grep "Flags" | grep -q "sha2" && armcap=$((armcap | (1 << 4)))
+		lscpu | grep "Flags" | grep -q "pmull" && armcap=$((armcap | (1 << 5)))
+		lscpu | grep "Flags" | grep -q "sha512" && armcap=$((armcap | (1 << 6)))
+		lscpu | grep "Flags" | grep -q "cpuid" && armcap=$((armcap | (1 << 7)))
+		lscpu | grep "Flags" | grep -q "rng" && armcap=$((armcap | (1 << 8)))
+		lscpu | grep "Flags" | grep -q "sm3" && armcap=$((armcap | (1 << 9)))
+		lscpu | grep "Flags" | grep -q "sm4" && armcap=$((armcap | (1 << 10)))
+		if lscpu | grep "Flags" | grep -q "sha3"; then
+			armcap=$((armcap | (1 << 11)))
+			# The CPUs below support ARMV8_UNROLL8_EOR3.
+			cat /proc/cpuinfo | grep "CPU part" | grep -q "0xd40" && armcap=$((armcap | (1 << 12)))
+			cat /proc/cpuinfo | grep "CPU part" | grep -q "0xd49" && armcap=$((armcap | (1 << 12)))
+			cat /proc/cpuinfo | grep "CPU part" | grep -q "0xd4f" && armcap=$((armcap | (1 << 12)))
+		fi
+		lscpu | grep "Flags" | grep -q "sve" && armcap=$((armcap | (1 << 13)))
+		lscpu | grep "Flags" | grep -q "sve2" && armcap=$((armcap | (1 << 14)))
+	else
+		# Apple Silicon has had all of these since the start.
+		armcap=$((armcap | (1 << 0)))
+		armcap=$((armcap | (1 << 0)))
+		armcap=$((armcap | (1 << 2)))
+		armcap=$((armcap | (1 << 3)))
+		armcap=$((armcap | (1 << 4)))
+		armcap=$((armcap | (1 << 5)))
+		sysctl -n "hw.optional.armv8_2_sha512" | grep -q "1" && armcap=$((armcap | (1 << 6)))
+		if sysctl -n "hw.optional.armv8_2_sha3" | grep -q "1"; then
+			armcap=$((armcap | (1 << 11)))
+			# The CPUs below support ARMV8_UNROLL8_EOR3.
+			sysctl -n "machdep.cpu.brand_string" | grep -q "Apple M1" && armcap=$((armcap | (1 << 12)))
+			sysctl -n "machdep.cpu.brand_string" | grep -q "Apple M2" && armcap=$((armcap | (1 << 12)))
+			# The CPUs below support ARMv8.2 SHA-3 and it is used by OpenSSL.
+			sysctl -n "machdep.cpu.brand_string" | grep -q "Apple M1" && armcap=$((armcap | (1 << 15)))
+			sysctl -n "machdep.cpu.brand_string" | grep -q "Apple M2" && armcap=$((armcap | (1 << 15)))
+		fi
+	fi
 
 	# IMPORTANT: The OPENSSL_armcap environment variable does NOT support hex!
 
@@ -152,8 +180,8 @@ elif [ $(uname -m) = "aarch64" ]; then
 
 	# Used by default.
 	CIPHER_CALL_SHA3_CE="OPENSSL_armcap=$((armcap))"
-	# Remove bit 11 (SHA3) and 0 (NEON).
-	CIPHER_CALL_SHA3_ASM="OPENSSL_armcap=$((armcap & ~0x801))"
+	# Remove bit 15 (SHA3_AND_WORTH_USING), 11 (SHA3), and 0 (NEON).
+	CIPHER_CALL_SHA3_ASM="OPENSSL_armcap=$((armcap & ~0x8801))"
 
 elif [ $(uname -m) = "ppc" -o $(uname -m) = "ppc64" -o $(uname -m) = "ppcle" -o $(uname -m) = "ppc64le" ]; then
 	#	Implementations for PPC
@@ -163,19 +191,20 @@ elif [ $(uname -m) = "ppc" -o $(uname -m) = "ppc64" -o $(uname -m) = "ppcle" -o 
 		AES_ISA AES_ISA_ASM SHA_ISA SSH_ISA
 		AES_Altivec AES_Altivec_ASM"
 
+	# IMPORTANT: The OPENSSL_ppccap environment variable does NOT support hex!
+
+	# Used by default.
+	CIPHER_CALL_AES_ISA_ASM="OPENSSL_ppccap=22"
+	CIPHER_CALL_AES_ISA="OPENSSL_ppccap=6"
+	CIPHER_CALL_SHA_ISA="OPENSSL_ppccap=6"
+	CIPHER_CALL_SSH_ISA="OPENSSL_ppccap=6"
+	CIPHER_CALL_AES_Altivec="OPENSSL_ppccap=2"
+	CIPHER_CALL_AES_Altivec_ASM="OPENSSL_ppccap=2"
 	CIPHER_CALL_AESASM="OPENSSL_ppccap=0"
 	CIPHER_CALL_AESASM_ASM="OPENSSL_ppccap=0"
 	CIPHER_CALL_SHA_ASM="OPENSSL_ppccap=0"
 	CIPHER_CALL_SSH_ASM="OPENSSL_ppccap=0"
 	CIPHER_CALL_SHA3_ASM="OPENSSL_ppccap=0"
-
-	CIPHER_CALL_AES_ISA="OPENSSL_ppccap=20"
-	CIPHER_CALL_AES_ISA_ASM="OPENSSL_ppccap=20"
-	CIPHER_CALL_SHA_ISA="OPENSSL_ppccap=20"
-	CIPHER_CALL_SSH_ISA="OPENSSL_ppccap=20"
-
-	CIPHER_CALL_AES_Altivec="OPENSSL_ppccap=2"
-	CIPHER_CALL_AES_Altivec_ASM="OPENSSL_ppccap=2"
 
 else
 	#	Implementations for x86
