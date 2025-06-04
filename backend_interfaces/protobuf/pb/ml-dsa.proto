@@ -29,15 +29,16 @@ message MlDsaKeygenDataMsg {
 
 message MlDsaSiggenDataMsg {
 	bytes msg = 1;
-	bytes sig = 2;
-	bytes pk = 3;
-	bytes rnd = 4;
-	bytes sk = 5;
-	bytes context = 6;
-	bytes interface = 7;
-	uint32 privkey = 8;
-	uint64 cipher = 9;
-	uint64 hashalg = 10;
+	bytes mu = 2;
+	bytes sig = 3;
+	bytes pk = 4;
+	bytes rnd = 5;
+	bytes sk = 6;
+	bytes context = 7;
+	bytes interface = 8;
+	uint32 privkey = 9;
+	uint64 cipher = 10;
+	uint64 hashalg = 11;
 }
 
 message MlDsaSigverDataMsg {
